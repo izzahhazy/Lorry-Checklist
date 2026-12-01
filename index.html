@@ -50,6 +50,8 @@ body{background:var(--paper);color:var(--ink);font-family:'Inter',system-ui,-app
 .seg button.on-good{background:var(--green);border-color:var(--green);color:#fff;}
 .seg button.on-notfunc{background:var(--amber);border-color:var(--amber);color:#fff;}
 .seg button.on-broken{background:var(--red);border-color:var(--red);color:#fff;}
+.field select{font-family:inherit;font-size:16px;padding:11px 10px;border:1px solid var(--line-strong);border-radius:6px;background:#fff;color:var(--ink);width:100%;}
+#tickAllBtn{width:100%;margin:2px 0 6px;background:var(--green-100);border-color:var(--green);color:var(--green-800);}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-soft);margin-bottom:6px;}
 .legend b{font-family:'IBM Plex Mono',monospace;}
 .btn{font-family:inherit;font-weight:600;font-size:14px;padding:12px 16px;border-radius:7px;border:1px solid var(--line-strong);background:#fff;color:var(--ink);cursor:pointer;}
@@ -149,7 +151,7 @@ Google Sheet not connected yet — data will only stay on this device/session.
 <button type="button" id="cancelEditBtn">Cancel edit</button>
 </div>
 <div class="row2">
-<div class="field"><label>Lorry No</label><input type="text" id="fLorryNo" placeholder="e.g. WXX 1234"></div>
+<div class="field"><label>Lorry No</label><select id="fLorryNo"><option value="">-- Pilih Plate No --</option></select></div>
 <div class="field"><label>Date</label><input type="date" id="fDate"></div>
 </div>
 <div class="legend">
@@ -157,6 +159,7 @@ Google Sheet not connected yet — data will only stay on this device/session.
 <span><b>X</b> Not functioning</span>
 <span><b>–</b> Broken</span>
 </div>
+<button type="button" class="btn" id="tickAllBtn">✓ Tick All Good</button>
 <div class="section-title">Checking Items</div>
 <div id="checkItemsWrap"></div>
 <div class="section-title">Lorry Cleanliness</div>
@@ -470,7 +473,7 @@ el('addBtn').textContent = 'Submit Checklist';
 }
 }
 function loadRecordIntoForm(r){
-el('fLorryNo').value = r.lorryNo || '';
+setLorryNo_(r.lorryNo || '');
 el('fDate').value = r.date || todayStr();
 el('fRemark').value = r.remark || '';
 el('iName').value = r.inspectedName || '';
@@ -752,6 +755,54 @@ if(tab.dataset.panel==='edit') efShow_();
 });
 });
 loadFormConfig_();
+
+// ===== Plate No dropdown (senarai plate diambil dari tab "Plates" dalam Google Sheet) =====
+const PLATE_CACHE_KEY = 'lorry_plates_cache';
+function setLorryNo_(v){
+const s = el('fLorryNo'); v = String(v||'').trim();
+if(s.tagName === 'SELECT' && v && !Array.from(s.options).some(o=> o.value === v)){
+const o = document.createElement('option'); o.value = v; o.textContent = v; s.appendChild(o);
+}
+s.value = v;
+}
+function fillPlates_(list){
+const s = el('fLorryNo'); if(!s || s.tagName !== 'SELECT') return;
+const cur = s.value;
+s.innerHTML = '<option value="">-- Pilih Plate No --</option>';
+list.forEach(p=>{ const o = document.createElement('option'); o.value = p; o.textContent = p; s.appendChild(o); });
+if(cur) setLorryNo_(cur);
+}
+async function loadPlates_(){
+let cached = [];
+try{ cached = JSON.parse(safeGet(PLATE_CACHE_KEY) || '[]'); }catch(e){}
+if(cached.length) fillPlates_(cached);
+try{
+const res = await fetch(apiUrl + '?action=plates&_=' + Date.now());
+const j = JSON.parse(await res.text());
+if(j && j.ok && Array.isArray(j.plates) && j.plates.length){
+fillPlates_(j.plates);
+safeSet(PLATE_CACHE_KEY, JSON.stringify(j.plates));
+return;
+}
+}catch(e){}
+// Tiada senarai langsung (offline & tiada cache): guna kotak taip supaya form masih boleh digunakan.
+if(!cached.length){
+const s = el('fLorryNo');
+if(s && s.tagName === 'SELECT'){
+const i = document.createElement('input'); i.type = 'text'; i.id = 'fLorryNo'; i.placeholder = 'e.g. WXX 1234';
+s.parentNode.replaceChild(i, s);
+}
+}
+}
+// ===== Tick All Good: tandakan "/" untuk semua item yang belum dipilih =====
+el('tickAllBtn').addEventListener('click', ()=>{
+document.querySelectorAll('#checkItemsWrap .item-row, #cleanItemsWrap .item-row').forEach(row=>{
+if(row.querySelector('.on-good,.on-notfunc,.on-broken')) return;
+const g = row.querySelector('button[data-val="good"]'); if(g) g.click();
+});
+});
+loadPlates_();
+
 </script>
 </body>
 </html>
